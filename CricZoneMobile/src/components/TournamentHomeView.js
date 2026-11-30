@@ -3,9 +3,11 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl, A
 import { TeamCrest } from './LogoPicker';
 import TeamDetailSheet from './TeamDetailSheet';
 import { computeGroupStandings, formatNRR } from '../utils/leagueStandings';
+import tournamentService from '../utils/tournamentService';
 
 const groupLetter = (i) => String.fromCharCode(65 + i);
 const FORMAT_LABEL = { league: 'League', knockout: 'Knockout', quick: 'Quick' };
+const norm = (s) => (s || '').toString().trim().replace(/\s+/g, ' ').toLowerCase();
 
 // A section that fades + slides up on mount (built-in Animated — no extra deps).
 const AnimatedIn = ({ delay = 0, style, children }) => {
@@ -20,13 +22,14 @@ const AnimatedIn = ({ delay = 0, style, children }) => {
   );
 };
 
-// The tournament "Home" — a clean summary hub: hero, progress, live/next match,
-// a standings preview, and a tappable teams grid (tap → edit name/logo/players).
-// Rendered inside the league schedule screen as the default tab.
+// The tournament "Home" — a clean, curated hub: hero, live/next match, standings
+// preview, TOP PERFORMERS (player of the tournament + top run scorers / wicket
+// takers), and a tappable teams grid with overall (all-rounds) records.
 //
 // Props: { tournament, isOwner, token, onChanged, onGoToTab, refreshing, onRefresh }
 const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onGoToTab, refreshing, onRefresh }) => {
   const [selectedTeam, setSelectedTeam] = useState(null);
+  const [stats, setStats] = useState(null);
 
   const matches = tournament?.matches || [];
   const groups = tournament?.groups || [];
@@ -34,18 +37,57 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
   const teamLogos = tournament?.teamLogos || {};
   const official = tournament?.nrrRule === 'official';
 
-  // Per-group standings → a teamName → row lookup + a combined top list.
+  // Fetch tournament stats (top performers) for the Home.
+  useEffect(() => {
+    let cancelled = false;
+    if (tournament?._id && token) {
+      tournamentService.getTournamentStats(tournament._id, token)
+        .then((res) => { if (!cancelled) setStats(res?.data || res || {}); })
+        .catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [tournament?._id, token]);
+
+  // Group standings → table order + a teamName → row lookup (league only).
   const { byTeam, ranked } = useMemo(() => {
-    const map = {};
-    const all = [];
+    const map = {}; const all = [];
     groups.forEach((teams, gi) => {
       const gm = matches.filter((m) => m.stage === 'group' && m.group === groupLetter(gi));
-      const rows = computeGroupStandings(gm, teams, { official });
-      rows.forEach((r) => { map[r.team] = r; all.push(r); });
+      computeGroupStandings(gm, teams, { official }).forEach((r) => { map[r.team] = r; all.push(r); });
     });
     all.sort((a, b) => (b.points - a.points) || (b.nrr - a.nrr));
     return { byTeam: map, ranked: all };
   }, [groups, matches, official]);
+
+  // Overall record per team across ALL completed matches (groups + knockout/
+  // playoffs), keyed by normalised name — fixes the "group-only wins" count.
+  const recordByTeam = useMemo(() => {
+    const rec = {};
+    const ensure = (t) => (rec[t] = rec[t] || { w: 0, l: 0, p: 0 });
+    matches.forEach((m) => {
+      if (m.status !== 'completed') return;
+      const a = norm(m.teamA?.name), b = norm(m.teamB?.name);
+      if (!a || !b || a === b) return;
+      ensure(a); ensure(b); rec[a].p++; rec[b].p++;
+      const w = norm(m.matchSummary?.winner || (m.result || '').split(' won by ')[0] || '');
+      if (w === a) { rec[a].w++; rec[b].l++; }
+      else if (w === b) { rec[b].w++; rec[a].l++; }
+    });
+    return rec;
+  }, [matches]);
+
+  // Top performers from stats + a "Player of the Tournament" (impact = runs + 20*wkts).
+  const { scorers, takers, best } = useMemo(() => {
+    const rs = stats?.topRunScorers || [];
+    const wt = stats?.topWicketTakers || [];
+    const map = {};
+    const key = (p) => `${norm(p.name)}|${norm(p.team)}`;
+    rs.forEach((p) => { const k = key(p); map[k] = map[k] || { name: p.name, team: p.team, runs: 0, wkts: 0 }; map[k].runs = p.totalRuns || 0; });
+    wt.forEach((p) => { const k = key(p); map[k] = map[k] || { name: p.name, team: p.team, runs: 0, wkts: 0 }; map[k].wkts = p.totalWickets || 0; });
+    let top = null;
+    Object.values(map).forEach((p) => { p.impact = (p.runs || 0) + (p.wkts || 0) * 20; if (!top || p.impact > top.impact) top = p; });
+    return { scorers: rs.slice(0, 3), takers: wt.slice(0, 3), best: top && top.impact > 0 ? top : null };
+  }, [stats]);
 
   const total = matches.length;
   const completed = matches.filter((m) => m.status === 'completed').length;
@@ -56,9 +98,7 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
 
   const statusPill = tournament?.status === 'completed'
     ? { t: 'Completed', c: '#64748b', bg: '#f1f5f9' }
-    : live
-      ? { t: 'Live now', c: '#dc2626', bg: '#fef2f2' }
-      : { t: 'In progress', c: '#2563eb', bg: '#eff6ff' };
+    : live ? { t: 'Live now', c: '#dc2626', bg: '#fef2f2' } : { t: 'In progress', c: '#2563eb', bg: '#eff6ff' };
 
   return (
     <>
@@ -67,46 +107,31 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
         showsVerticalScrollIndicator={false}
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor="#2563eb" /> : undefined}
       >
-        {/* Hero */}
+        {/* Hero (identity + compact meta + slim progress) */}
         <AnimatedIn style={styles.hero}>
-          <TeamCrest uri={tournament?.logoUrl} name={tournament?.name || 'T'} size={64} />
+          <TeamCrest uri={tournament?.logoUrl} name={tournament?.name || 'T'} size={60} />
           <View style={styles.heroText}>
             <Text style={styles.heroName} numberOfLines={2}>{tournament?.name}</Text>
             <View style={styles.heroMeta}>
               <View style={[styles.pill, { backgroundColor: '#eef2ff' }]}><Text style={[styles.pillText, { color: '#4f46e5' }]}>{FORMAT_LABEL[tournament?.format] || 'Tournament'}</Text></View>
               <View style={[styles.pill, { backgroundColor: statusPill.bg }]}><Text style={[styles.pillText, { color: statusPill.c }]}>{statusPill.t}</Text></View>
             </View>
-            {(tournament?.venue || tournament?.date) ? (
-              <Text style={styles.heroSub} numberOfLines={1}>
-                {[tournament?.venue, tournament?.date].filter(Boolean).join('  ·  ')}
-              </Text>
+            <Text style={styles.heroSub} numberOfLines={1}>
+              {teamNames.length} teams · {completed}/{total} matches{tournament?.venue ? `  ·  ${tournament.venue}` : ''}
+            </Text>
+            {total > 0 && pct < 100 ? (
+              <View style={styles.heroTrack}><View style={[styles.heroFill, { width: `${pct}%` }]} /></View>
             ) : null}
-          </View>
-        </AnimatedIn>
-
-        {/* Progress */}
-        <AnimatedIn delay={60} style={styles.card}>
-          <View style={styles.progressTop}>
-            <Text style={styles.cardLabel}>Progress</Text>
-            <Text style={styles.progressCount}>{completed} / {total} matches</Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${pct}%` }]} />
-          </View>
-          <View style={styles.chipRow}>
-            <Chip value={teamNames.length} label="Teams" />
-            <Chip value={groups.length || 1} label={groups.length === 1 ? 'Group' : 'Groups'} />
-            <Chip value={`${pct}%`} label="Done" />
           </View>
         </AnimatedIn>
 
         {/* Live / Next match */}
         {feature ? (
-          <AnimatedIn delay={120}>
+          <AnimatedIn delay={60}>
             <TouchableOpacity activeOpacity={0.85} onPress={() => onGoToTab && onGoToTab('matches')} style={styles.card}>
-              <View style={styles.matchHead}>
+              <View style={styles.rowHead}>
                 <Text style={styles.cardLabel}>{live ? '🔴  Live now' : 'Next up'}</Text>
-                <Text style={styles.matchLink}>Matches ›</Text>
+                <Text style={styles.link}>Matches ›</Text>
               </View>
               <View style={styles.matchRow}>
                 <TeamSide name={feature.teamA?.name} logo={teamLogos[feature.teamA?.name]} />
@@ -118,12 +143,12 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
           </AnimatedIn>
         ) : null}
 
-        {/* Standings preview */}
+        {/* Standings preview (league) */}
         {ranked.length > 0 ? (
-          <AnimatedIn delay={160} style={styles.card}>
-            <View style={styles.matchHead}>
+          <AnimatedIn delay={100} style={styles.card}>
+            <View style={styles.rowHead}>
               <Text style={styles.cardLabel}>Standings</Text>
-              <TouchableOpacity onPress={() => onGoToTab && onGoToTab('points')}><Text style={styles.matchLink}>Full table ›</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => onGoToTab && onGoToTab('points')}><Text style={styles.link}>Full table ›</Text></TouchableOpacity>
             </View>
             {ranked.slice(0, 4).map((r, i) => (
               <TouchableOpacity key={r.team} style={styles.standRow} activeOpacity={0.7} onPress={() => setSelectedTeam(r.team)}>
@@ -135,26 +160,82 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
                 <Text style={styles.standNrr}>{formatNRR(r.nrr)}</Text>
               </TouchableOpacity>
             ))}
-            <View style={styles.standLegend}><Text style={styles.standLegendTxt}>P · Pts · NRR</Text></View>
+            <View style={styles.legend}><Text style={styles.legendTxt}>P · Pts · NRR</Text></View>
           </AnimatedIn>
         ) : null}
 
-        {/* Teams grid */}
-        <AnimatedIn delay={200}>
-          <View style={styles.sectionHead}>
+        {/* Top performers */}
+        {(best || scorers.length > 0 || takers.length > 0) ? (
+          <AnimatedIn delay={140}>
+            <Text style={styles.sectionTitle}>Top Performers</Text>
+
+            {best ? (
+              <View style={styles.potCard}>
+                <Text style={styles.potLabel}>★  PLAYER OF THE TOURNAMENT</Text>
+                <View style={styles.potRow}>
+                  <TeamCrest uri={teamLogos[best.team]} name={best.name} size={46} />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.potName} numberOfLines={1}>{best.name}</Text>
+                    <Text style={styles.potTeam} numberOfLines={1}>{best.team}</Text>
+                  </View>
+                  <View style={styles.potStats}>
+                    {best.runs > 0 ? <View style={styles.potStat}><Text style={styles.potStatN}>{best.runs}</Text><Text style={styles.potStatL}>RUNS</Text></View> : null}
+                    {best.wkts > 0 ? <View style={styles.potStat}><Text style={styles.potStatN}>{best.wkts}</Text><Text style={styles.potStatL}>WKTS</Text></View> : null}
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+            {scorers.length > 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Top Run Scorers</Text>
+                {scorers.map((p, i) => (
+                  <View key={`r${i}`} style={styles.perfRow}>
+                    <Text style={[styles.perfRank, i === 0 && styles.perfRankTop]}>{i + 1}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.perfName} numberOfLines={1}>{p.name}</Text>
+                      <Text style={styles.perfTeam} numberOfLines={1}>{p.team}</Text>
+                    </View>
+                    <Text style={styles.perfVal}>{p.totalRuns}<Text style={styles.perfUnit}> runs</Text></Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {takers.length > 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Top Wicket Takers</Text>
+                {takers.map((p, i) => (
+                  <View key={`w${i}`} style={styles.perfRow}>
+                    <Text style={[styles.perfRank, i === 0 && styles.perfRankTop]}>{i + 1}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.perfName} numberOfLines={1}>{p.name}</Text>
+                      <Text style={styles.perfTeam} numberOfLines={1}>{p.team}</Text>
+                    </View>
+                    <Text style={styles.perfVal}>{p.totalWickets}<Text style={styles.perfUnit}> wkts</Text></Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </AnimatedIn>
+        ) : null}
+
+        {/* Teams grid — overall (all-rounds) record */}
+        <AnimatedIn delay={180}>
+          <View style={styles.rowHead2}>
             <Text style={styles.sectionTitle}>Teams</Text>
-            {isOwner ? <Text style={styles.sectionHint}>Tap to edit</Text> : null}
+            {isOwner ? <Text style={styles.hint}>Tap to edit</Text> : null}
           </View>
           <View style={styles.grid}>
             {teamNames.map((name, i) => {
-              const rec = byTeam[name];
+              const rec = recordByTeam[norm(name)];
               return (
                 <View key={name + i} style={styles.gridCell}>
                   <TouchableOpacity style={styles.teamCard} activeOpacity={0.8} onPress={() => setSelectedTeam(name)}>
                     <TeamCrest uri={teamLogos[name]} name={name} size={44} />
                     <Text style={styles.teamName} numberOfLines={1}>{name}</Text>
-                    {rec ? (
-                      <Text style={styles.teamRec}>{rec.won}W · {rec.lost}L</Text>
+                    {rec && rec.p > 0 ? (
+                      <Text style={styles.teamRec}>{rec.w}W · {rec.l}L</Text>
                     ) : (
                       <Text style={styles.teamRecMuted}>{(tournament?.teamSquads?.[name] || []).length} players</Text>
                     )}
@@ -183,13 +264,6 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
   );
 };
 
-const Chip = ({ value, label }) => (
-  <View style={styles.chip}>
-    <Text style={styles.chipValue}>{value}</Text>
-    <Text style={styles.chipLabel}>{label}</Text>
-  </View>
-);
-
 const TeamSide = ({ name, logo, right }) => (
   <View style={[styles.teamSide, right && { flexDirection: 'row-reverse' }]}>
     <TeamCrest uri={logo} name={name || '?'} size={38} />
@@ -205,23 +279,18 @@ const styles = StyleSheet.create({
   heroName: { fontSize: 19, fontWeight: '900', color: '#0f172a' },
   heroMeta: { flexDirection: 'row', gap: 6 },
   heroSub: { fontSize: 12, color: '#94a3b8', fontWeight: '600' },
+  heroTrack: { height: 6, borderRadius: 3, backgroundColor: '#f1f5f9', overflow: 'hidden', marginTop: 2 },
+  heroFill: { height: '100%', borderRadius: 3, backgroundColor: '#2563eb' },
   pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 7 },
   pillText: { fontSize: 11, fontWeight: '800' },
 
   card: { backgroundColor: '#fff', borderRadius: 16, padding: 15, marginTop: 12, borderWidth: 1, borderColor: '#eef2f7' },
-  cardLabel: { fontSize: 11, fontWeight: '800', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.6 },
+  cardLabel: { fontSize: 11, fontWeight: '800', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
 
-  progressTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  progressCount: { fontSize: 13, fontWeight: '800', color: '#0f172a' },
-  progressTrack: { height: 9, borderRadius: 5, backgroundColor: '#f1f5f9', overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 5, backgroundColor: '#2563eb' },
-  chipRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  chip: { flex: 1, backgroundColor: '#f8fafc', borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
-  chipValue: { fontSize: 17, fontWeight: '900', color: '#0f172a' },
-  chipLabel: { fontSize: 10.5, color: '#94a3b8', fontWeight: '700', marginTop: 2, textTransform: 'uppercase' },
+  rowHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  rowHead2: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 10 },
+  link: { fontSize: 12, fontWeight: '800', color: '#2563eb' },
 
-  matchHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  matchLink: { fontSize: 12, fontWeight: '800', color: '#2563eb' },
   matchRow: { flexDirection: 'row', alignItems: 'center' },
   teamSide: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   teamSideName: { flex: 1, fontSize: 14, fontWeight: '800', color: '#0f172a' },
@@ -234,12 +303,33 @@ const styles = StyleSheet.create({
   standPld: { width: 22, fontSize: 12.5, color: '#64748b', textAlign: 'center', fontWeight: '700' },
   standPts: { width: 30, fontSize: 13.5, color: '#0f172a', textAlign: 'center', fontWeight: '900' },
   standNrr: { width: 52, fontSize: 11.5, color: '#64748b', textAlign: 'right', fontWeight: '700' },
-  standLegend: { alignItems: 'flex-end', marginTop: 4 },
-  standLegendTxt: { fontSize: 10, color: '#cbd5e1', fontWeight: '700' },
+  legend: { alignItems: 'flex-end', marginTop: 4 },
+  legendTxt: { fontSize: 10, color: '#cbd5e1', fontWeight: '700' },
 
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 10 },
-  sectionTitle: { fontSize: 16, fontWeight: '900', color: '#0f172a' },
-  sectionHint: { fontSize: 12, color: '#94a3b8', fontWeight: '700' },
+  sectionTitle: { fontSize: 16, fontWeight: '900', color: '#0f172a', marginTop: 18, marginBottom: 10 },
+
+  // Player of the tournament
+  potCard: { backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 2 },
+  potLabel: { fontSize: 10.5, fontWeight: '900', color: '#fbbf24', letterSpacing: 1, marginBottom: 10 },
+  potRow: { flexDirection: 'row', alignItems: 'center' },
+  potName: { fontSize: 17, fontWeight: '900', color: '#fff' },
+  potTeam: { fontSize: 12, fontWeight: '600', color: '#94a3b8', marginTop: 1 },
+  potStats: { flexDirection: 'row', gap: 14 },
+  potStat: { alignItems: 'center' },
+  potStatN: { fontSize: 20, fontWeight: '900', color: '#38bdf8' },
+  potStatL: { fontSize: 9, fontWeight: '800', color: '#64748b', letterSpacing: 0.5 },
+
+  // Top scorers / takers rows
+  perfRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  perfRank: { width: 22, height: 22, borderRadius: 7, backgroundColor: '#f1f5f9', color: '#64748b', fontSize: 12, fontWeight: '800', textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
+  perfRankTop: { backgroundColor: '#fef3c7', color: '#d97706' },
+  perfName: { fontSize: 14, fontWeight: '800', color: '#0f172a' },
+  perfTeam: { fontSize: 11, fontWeight: '600', color: '#94a3b8', marginTop: 1 },
+  perfVal: { fontSize: 16, fontWeight: '900', color: '#0f172a' },
+  perfUnit: { fontSize: 11, fontWeight: '700', color: '#94a3b8' },
+
+  // Teams grid
+  hint: { fontSize: 12, color: '#94a3b8', fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   gridCell: { width: '31.5%' },
   teamCard: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#eef2f7' },
