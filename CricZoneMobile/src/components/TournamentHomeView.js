@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl, Animated } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { TeamCrest } from './LogoPicker';
 import TeamDetailSheet from './TeamDetailSheet';
 import { computeGroupStandings, formatNRR } from '../utils/leagueStandings';
@@ -99,16 +100,17 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
   // Champion + finished-state — derived from the matches because the stored
   // tournament.status field can be stale. Champion = the "Final" winner (or the
   // top knockout-round winner, or the league table-topper for pure leagues).
-  const { champion, isFinished } = useMemo(() => {
+  const { champion, runnerUp, isFinished } = useMemo(() => {
     const allDone = matches.length > 0 && matches.every((m) => m.status === 'completed' || m.status === 'abandoned');
     const winnerOf = (m) => m?.matchSummary?.winner || (m?.result || '').split(' won by ')[0] || null;
+    const otherTeam = (m, w) => (norm(m?.teamA?.name) === norm(w) ? m?.teamB?.name : m?.teamA?.name) || null;
     const finalM = matches.find((m) => m.status === 'completed' && norm(m.matchLabel) === 'final');
     const koDone = matches.filter((m) => m.stage === 'knockout' && m.status === 'completed').sort((a, b) => (b.round || 0) - (a.round || 0));
-    let champ = null;
-    if (finalM) champ = winnerOf(finalM);
-    else if (koDone.length > 0) champ = winnerOf(koDone[0]);
-    else if (allDone && ranked.length > 0) champ = ranked[0].team;
-    return { champion: champ, isFinished: allDone && !!champ };
+    let champ = null, runner = null;
+    if (finalM) { champ = winnerOf(finalM); runner = otherTeam(finalM, champ); }
+    else if (koDone.length > 0) { champ = winnerOf(koDone[0]); runner = otherTeam(koDone[0], champ); }
+    else if (allDone && ranked.length > 0) { champ = ranked[0].team; runner = ranked[1]?.team || null; }
+    return { champion: champ, runnerUp: runner, isFinished: allDone && !!champ };
   }, [matches, ranked]);
 
   const statusPill = isFinished
@@ -140,16 +142,23 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
           </View>
         </AnimatedIn>
 
-        {/* Champions — headline for a finished tournament */}
+        {/* Champions + Runners-up — the shareable headline for a finished tournament */}
         {isFinished && champion ? (
           <AnimatedIn delay={40}>
-            <View style={styles.champCard}>
-              <Text style={styles.champLabel}>🏆  CHAMPIONS</Text>
+            <LinearGradient colors={['#fde68a', '#fbbf24', '#f59e0b']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.champCard}>
+              <Text style={styles.champLabel}>🏆   CHAMPIONS</Text>
               <View style={styles.champRow}>
-                <TeamCrest uri={teamLogos[champion]} name={champion} size={52} />
+                <View style={styles.champCrest}><TeamCrest uri={teamLogos[champion]} name={champion} size={56} /></View>
                 <Text style={styles.champName} numberOfLines={1}>{champion}</Text>
               </View>
-            </View>
+              {runnerUp ? (
+                <View style={styles.runnerRow}>
+                  <Text style={styles.runnerLabel}>🥈  Runners-up</Text>
+                  <View style={styles.runnerCrest}><TeamCrest uri={teamLogos[runnerUp]} name={runnerUp} size={26} /></View>
+                  <Text style={styles.runnerName} numberOfLines={1}>{runnerUp}</Text>
+                </View>
+              ) : null}
+            </LinearGradient>
           </AnimatedIn>
         ) : null}
 
@@ -168,27 +177,6 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
               </View>
               {feature.matchLabel ? <Text style={styles.matchLabel}>{feature.matchLabel}</Text> : null}
             </TouchableOpacity>
-          </AnimatedIn>
-        ) : null}
-
-        {/* Standings preview (league) */}
-        {ranked.length > 0 ? (
-          <AnimatedIn delay={100} style={styles.card}>
-            <View style={styles.rowHead}>
-              <Text style={styles.cardLabel}>Standings</Text>
-              <TouchableOpacity onPress={() => onGoToTab && onGoToTab('points')}><Text style={styles.link}>Full table ›</Text></TouchableOpacity>
-            </View>
-            {ranked.slice(0, 4).map((r, i) => (
-              <TouchableOpacity key={r.team} style={styles.standRow} activeOpacity={0.7} onPress={() => setSelectedTeam(r.team)}>
-                <Text style={styles.standRank}>{i + 1}</Text>
-                <TeamCrest uri={teamLogos[r.team]} name={r.team} size={24} />
-                <Text style={styles.standName} numberOfLines={1}>{r.team}</Text>
-                <Text style={styles.standPld}>{r.played}</Text>
-                <Text style={styles.standPts}>{r.points}</Text>
-                <Text style={styles.standNrr}>{formatNRR(r.nrr)}</Text>
-              </TouchableOpacity>
-            ))}
-            <View style={styles.legend}><Text style={styles.legendTxt}>P · Pts · NRR</Text></View>
           </AnimatedIn>
         ) : null}
 
@@ -275,7 +263,11 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
           </View>
         </AnimatedIn>
 
-        <View style={{ height: 24 }} />
+        {/* Subtle brand mark — shared screenshots carry CricZone */}
+        <View style={styles.brand}>
+          <Text style={styles.brandText}>CricZone</Text>
+        </View>
+        <View style={{ height: 14 }} />
       </ScrollView>
 
       <TeamDetailSheet
@@ -312,16 +304,25 @@ const styles = StyleSheet.create({
   pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 7 },
   pillText: { fontSize: 11, fontWeight: '800' },
 
-  champCard: { backgroundColor: '#fffbeb', borderRadius: 16, padding: 16, marginTop: 12, borderWidth: 1.5, borderColor: '#fcd34d' },
-  champLabel: { fontSize: 11, fontWeight: '900', color: '#b45309', letterSpacing: 1, marginBottom: 10 },
-  champRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  champName: { fontSize: 20, fontWeight: '900', color: '#78350f', flex: 1 },
+  // Premium gold "Champions" card + silver runner-up (gradient fills the bg).
+  champCard: { borderRadius: 18, padding: 16, marginTop: 10, shadowColor: '#f59e0b', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 5 },
+  champLabel: { fontSize: 11.5, fontWeight: '900', color: '#78350f', letterSpacing: 1.4, marginBottom: 12 },
+  champRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  champCrest: { padding: 3, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.95)' },
+  champName: { flex: 1, fontSize: 24, fontWeight: '900', color: '#431407', letterSpacing: 0.3 },
+  runnerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(120,53,15,0.22)' },
+  runnerLabel: { fontSize: 11, fontWeight: '800', color: '#7c2d12', letterSpacing: 0.3 },
+  runnerCrest: { padding: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.9)', marginLeft: 2 },
+  runnerName: { flex: 1, fontSize: 14.5, fontWeight: '900', color: '#7c2d12' },
 
-  card: { backgroundColor: '#fff', borderRadius: 16, padding: 15, marginTop: 12, borderWidth: 1, borderColor: '#eef2f7' },
+  brand: { alignItems: 'center', marginTop: 16 },
+  brandText: { fontSize: 12.5, fontWeight: '900', color: '#cbd5e1', letterSpacing: 2 },
+
+  card: { backgroundColor: '#fff', borderRadius: 16, padding: 15, marginTop: 10, borderWidth: 1, borderColor: '#eef2f7' },
   cardLabel: { fontSize: 11, fontWeight: '800', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
 
   rowHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  rowHead2: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 10 },
+  rowHead2: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, marginBottom: 8 },
   link: { fontSize: 12, fontWeight: '800', color: '#2563eb' },
 
   matchRow: { flexDirection: 'row', alignItems: 'center' },
@@ -339,7 +340,7 @@ const styles = StyleSheet.create({
   legend: { alignItems: 'flex-end', marginTop: 4 },
   legendTxt: { fontSize: 10, color: '#cbd5e1', fontWeight: '700' },
 
-  sectionTitle: { fontSize: 16, fontWeight: '900', color: '#0f172a', marginTop: 18, marginBottom: 10 },
+  sectionTitle: { fontSize: 16, fontWeight: '900', color: '#0f172a', marginTop: 14, marginBottom: 8 },
 
   // Player of the tournament
   potCard: { backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 2 },
