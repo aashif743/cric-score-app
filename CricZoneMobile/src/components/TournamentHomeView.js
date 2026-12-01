@@ -96,8 +96,23 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
   const next = matches.find((m) => m.status === 'scheduled');
   const feature = live || next;
 
-  const statusPill = tournament?.status === 'completed'
-    ? { t: 'Completed', c: '#64748b', bg: '#f1f5f9' }
+  // Champion + finished-state — derived from the matches because the stored
+  // tournament.status field can be stale. Champion = the "Final" winner (or the
+  // top knockout-round winner, or the league table-topper for pure leagues).
+  const { champion, isFinished } = useMemo(() => {
+    const allDone = matches.length > 0 && matches.every((m) => m.status === 'completed' || m.status === 'abandoned');
+    const winnerOf = (m) => m?.matchSummary?.winner || (m?.result || '').split(' won by ')[0] || null;
+    const finalM = matches.find((m) => m.status === 'completed' && norm(m.matchLabel) === 'final');
+    const koDone = matches.filter((m) => m.stage === 'knockout' && m.status === 'completed').sort((a, b) => (b.round || 0) - (a.round || 0));
+    let champ = null;
+    if (finalM) champ = winnerOf(finalM);
+    else if (koDone.length > 0) champ = winnerOf(koDone[0]);
+    else if (allDone && ranked.length > 0) champ = ranked[0].team;
+    return { champion: champ, isFinished: allDone && !!champ };
+  }, [matches, ranked]);
+
+  const statusPill = isFinished
+    ? { t: 'Completed', c: '#047857', bg: '#dcfce7' }
     : live ? { t: 'Live now', c: '#dc2626', bg: '#fef2f2' } : { t: 'In progress', c: '#2563eb', bg: '#eff6ff' };
 
   return (
@@ -124,6 +139,19 @@ const TournamentHomeView = ({ tournament, isOwner = false, token, onChanged, onG
             ) : null}
           </View>
         </AnimatedIn>
+
+        {/* Champions — headline for a finished tournament */}
+        {isFinished && champion ? (
+          <AnimatedIn delay={40}>
+            <View style={styles.champCard}>
+              <Text style={styles.champLabel}>🏆  CHAMPIONS</Text>
+              <View style={styles.champRow}>
+                <TeamCrest uri={teamLogos[champion]} name={champion} size={52} />
+                <Text style={styles.champName} numberOfLines={1}>{champion}</Text>
+              </View>
+            </View>
+          </AnimatedIn>
+        ) : null}
 
         {/* Live / Next match */}
         {feature ? (
@@ -283,6 +311,11 @@ const styles = StyleSheet.create({
   heroFill: { height: '100%', borderRadius: 3, backgroundColor: '#2563eb' },
   pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 7 },
   pillText: { fontSize: 11, fontWeight: '800' },
+
+  champCard: { backgroundColor: '#fffbeb', borderRadius: 16, padding: 16, marginTop: 12, borderWidth: 1.5, borderColor: '#fcd34d' },
+  champLabel: { fontSize: 11, fontWeight: '900', color: '#b45309', letterSpacing: 1, marginBottom: 10 },
+  champRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  champName: { fontSize: 20, fontWeight: '900', color: '#78350f', flex: 1 },
 
   card: { backgroundColor: '#fff', borderRadius: 16, padding: 15, marginTop: 12, borderWidth: 1, borderColor: '#eef2f7' },
   cardLabel: { fontSize: 11, fontWeight: '800', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },

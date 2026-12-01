@@ -195,13 +195,14 @@ exports.getFeaturedTournaments = async (req, res) => {
         total: { $sum: 1 },
         live: { $sum: { $cond: [{ $in: ["$status", ["in_progress", "innings_break"]] }, 1, 0] } },
         completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+        lastMatchAt: { $max: "$updatedAt" },
       } },
     ]);
     const byId = {};
     agg.forEach((a) => { byId[String(a._id)] = a; });
 
     const data = tournaments.map((t) => {
-      const m = byId[String(t._id)] || { total: 0, live: 0, completed: 0 };
+      const m = byId[String(t._id)] || { total: 0, live: 0, completed: 0, lastMatchAt: null };
       // live → a match is on now; completed → every match done; ongoing → some
       // done but none live; upcoming → nothing played yet.
       const status = m.live > 0
@@ -222,15 +223,27 @@ exports.getFeaturedTournaments = async (req, res) => {
         status,
         shareId: t.shareId || null,
         updatedAt: t.updatedAt,
+        _lastMatchAt: m.lastMatchAt || null,
       };
     });
 
+    // Hide old finished tournaments: the dashboard feed is for upcoming/live
+    // events to follow, so a COMPLETED tournament only lingers for a short grace
+    // window (champion stays visible ~2 days) before dropping off.
+    const GRACE_MS = 2 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const fresh = data.filter((t) =>
+      t.status !== "completed" ||
+      (t._lastMatchAt && now - new Date(t._lastMatchAt).getTime() <= GRACE_MS)
+    );
+    fresh.forEach((t) => { delete t._lastMatchAt; });
+
     // Order: live → ongoing → upcoming → completed; most-recent within each.
     const rank = { live: 0, ongoing: 1, upcoming: 2, completed: 3 };
-    data.sort((a, b) => (rank[a.status] - rank[b.status]) || (new Date(b.updatedAt) - new Date(a.updatedAt)));
+    fresh.sort((a, b) => (rank[a.status] - rank[b.status]) || (new Date(b.updatedAt) - new Date(a.updatedAt)));
 
-    featuredCache = { data, exp: Date.now() + LIVE_CACHE_TTL };
-    return res.json({ success: true, data });
+    featuredCache = { data: fresh, exp: Date.now() + LIVE_CACHE_TTL };
+    return res.json({ success: true, data: fresh });
   } catch (error) {
     console.error("Get featured tournaments error:", error);
     return res.status(500).json({ success: false, error: "Failed to fetch tournaments." });
