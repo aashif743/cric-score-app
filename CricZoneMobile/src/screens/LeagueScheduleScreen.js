@@ -1150,22 +1150,20 @@ const styles = StyleSheet.create({
 
   // Tabs — explicit height + minWidth keeps the pills readable when a
   // horizontal ScrollView is nested inside a fragment.
-  tabStripWrap: { height: 52 },
+  // Sub-tabs (stage filters) — underline style so they read as SECONDARY nav,
+  // clearly distinct from the segmented top tabs above.
+  tabStripWrap: { height: 46, borderBottomWidth: 1, borderBottomColor: '#eef2f7' },
   tabStrip: {
-    paddingHorizontal: 16, paddingVertical: 6,
-    gap: 8, alignItems: 'center',
+    paddingHorizontal: 16,
+    gap: 24, alignItems: 'stretch',
   },
   tab: {
-    minWidth: 100, height: 40,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    backgroundColor: '#fff',
-    borderWidth: 1.5, borderColor: '#e2e8f0',
-    justifyContent: 'center', alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2.5, borderBottomColor: 'transparent',
   },
-  tabActive: { borderColor: '#2563eb', backgroundColor: '#eff6ff' },
-  tabText: { fontSize: 14, fontWeight: '700', color: '#64748b' },
-  tabTextActive: { color: '#2563eb', fontWeight: '800' },
+  tabActive: { borderBottomColor: '#2563eb' },
+  tabText: { fontSize: 14, fontWeight: '700', color: '#94a3b8' },
+  tabTextActive: { color: '#0f172a', fontWeight: '800' },
 
   scheduleList: { padding: 16, paddingBottom: 60 },
 

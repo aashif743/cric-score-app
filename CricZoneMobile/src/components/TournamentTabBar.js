@@ -16,19 +16,21 @@ const SettingsIcon = ({ size = 20, color = '#475569' }) => (
 // Props: { tabs: [{ key, label }], active, onSelect, isOwner, onPressSettings }
 const TournamentTabBar = ({ tabs = [], active, onSelect, isOwner = false, onPressSettings }) => (
   <View style={styles.bar}>
-    {tabs.map((t) => {
-      const isActive = active === t.key;
-      return (
-        <TouchableOpacity
-          key={t.key}
-          activeOpacity={0.85}
-          onPress={() => { if (t.key !== active) onSelect(t.key); }}
-          style={[styles.pill, isActive ? styles.pillActive : styles.pillIdle]}
-        >
-          <Text style={isActive ? styles.pillTextActive : styles.pillTextIdle} numberOfLines={1}>{t.label}</Text>
-        </TouchableOpacity>
-      );
-    })}
+    <View style={styles.segment}>
+      {tabs.map((t) => {
+        const isActive = active === t.key;
+        return (
+          <TouchableOpacity
+            key={t.key}
+            activeOpacity={0.85}
+            onPress={() => { if (t.key !== active) onSelect(t.key); }}
+            style={[styles.pill, isActive ? styles.pillActive : styles.pillIdle]}
+          >
+            <Text style={isActive ? styles.pillTextActive : styles.pillTextIdle} numberOfLines={1}>{t.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
     {isOwner && onPressSettings ? (
       <TouchableOpacity activeOpacity={0.7} style={styles.settingsButton} onPress={onPressSettings}>
         <SettingsIcon size={20} color="#475569" />
@@ -38,13 +40,14 @@ const TournamentTabBar = ({ tabs = [], active, onSelect, isOwner = false, onPres
 );
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', paddingHorizontal: 12, paddingTop: 14, paddingBottom: 10, gap: 6, alignItems: 'center' },
-  pill: { flex: 1, height: 42, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
-  pillActive: { backgroundColor: '#2563eb', shadowColor: '#1e40af', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.22, shadowRadius: 6, elevation: 3 },
-  pillIdle: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#dbe3ee' },
+  bar: { flexDirection: 'row', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10, gap: 8, alignItems: 'center' },
+  segment: { flex: 1, flexDirection: 'row', backgroundColor: '#eef2f7', borderRadius: 14, padding: 4 },
+  pill: { flex: 1, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
+  pillActive: { backgroundColor: '#2563eb', shadowColor: '#1e40af', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.28, shadowRadius: 5, elevation: 3 },
+  pillIdle: {},
   pillTextActive: { color: '#fff', fontSize: 12.5, fontWeight: '800', letterSpacing: 0.1 },
-  pillTextIdle: { color: '#334155', fontSize: 12.5, fontWeight: '800', letterSpacing: 0.1 },
-  settingsButton: { width: 42, height: 42, borderRadius: 11, borderWidth: 1.5, borderColor: '#dbe3ee', backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center' },
+  pillTextIdle: { color: '#64748b', fontSize: 12.5, fontWeight: '700', letterSpacing: 0.1 },
+  settingsButton: { width: 46, height: 46, borderRadius: 13, borderWidth: 1.5, borderColor: '#e2e8f0', backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center' },
 });
 
 export default TournamentTabBar;

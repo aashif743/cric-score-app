@@ -570,29 +570,24 @@ const styles = StyleSheet.create({
   },
   fullScheduleText: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
 
+  // Sub-tabs (rounds) — underline style, secondary to the segmented top tabs.
   roundTabs: {
     flexDirection: 'row',
     paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 6,
+    borderBottomWidth: 1, borderBottomColor: '#eef2f7',
   },
   roundTab: {
     flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#e2e8f0',
-    backgroundColor: '#fff',
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    borderBottomWidth: 2.5, borderBottomColor: 'transparent',
   },
   roundTabActive: {
-    borderColor: '#2563eb',
-    backgroundColor: '#eff6ff',
+    borderBottomColor: '#2563eb',
   },
-  roundTabText: { fontSize: 12, fontWeight: '600', color: '#64748b' },
-  roundTabTextActive: { color: '#2563eb', fontWeight: '700' },
+  roundTabText: { fontSize: 12.5, fontWeight: '700', color: '#94a3b8' },
+  roundTabTextActive: { color: '#0f172a', fontWeight: '800' },
 
   scheduleList: { padding: 16, paddingBottom: 60 },
   emptyText: {

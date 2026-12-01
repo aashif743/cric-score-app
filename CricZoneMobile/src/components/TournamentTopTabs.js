@@ -79,10 +79,12 @@ const TournamentTopTabs = ({
 
   return (
     <View style={styles.bar}>
-      <Pill tabKey="home" label="Home" />
-      <Pill tabKey="matches" label="Matches" />
-      <Pill tabKey="points" label="Table" />
-      <Pill tabKey="stats" label="Stats" />
+      <View style={styles.segment}>
+        <Pill tabKey="home" label="Home" />
+        <Pill tabKey="matches" label="Matches" />
+        <Pill tabKey="points" label="Table" />
+        <Pill tabKey="stats" label="Stats" />
+      </View>
       {isOwner && onPressSettings ? (
         <TouchableOpacity activeOpacity={0.7} style={styles.settingsButton} onPress={onPressSettings}>
           <SettingsIcon size={20} color="#475569" />
@@ -93,16 +95,23 @@ const TournamentTopTabs = ({
 };
 
 const styles = StyleSheet.create({
+  // Modern segmented control: one soft container holding the tabs; the active
+  // segment is a solid pill that "slides" between them.
   bar: {
     flexDirection: 'row',
-    paddingHorizontal: 12, paddingTop: 14, paddingBottom: 10,
-    gap: 6,
+    paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10,
+    gap: 8,
     alignItems: 'center',
+  },
+  segment: {
+    flex: 1, flexDirection: 'row',
+    backgroundColor: '#eef2f7',
+    borderRadius: 14, padding: 4,
   },
   pill: {
     flex: 1,
-    height: 42,
-    borderRadius: 11,
+    height: 38,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 2,
@@ -110,19 +119,16 @@ const styles = StyleSheet.create({
   pillActive: {
     backgroundColor: '#2563eb',
     shadowColor: '#1e40af',
-    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.22, shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.28, shadowRadius: 5,
     elevation: 3,
   },
-  pillIdle: {
-    backgroundColor: '#fff',
-    borderWidth: 1.5, borderColor: '#dbe3ee',
-  },
+  pillIdle: {},
   pillTextActive: { color: '#fff', fontSize: 12.5, fontWeight: '800', letterSpacing: 0.1 },
-  pillTextIdle: { color: '#334155', fontSize: 12.5, fontWeight: '800', letterSpacing: 0.1 },
+  pillTextIdle: { color: '#64748b', fontSize: 12.5, fontWeight: '700', letterSpacing: 0.1 },
 
   settingsButton: {
-    width: 42, height: 42, borderRadius: 11,
-    borderWidth: 1.5, borderColor: '#dbe3ee',
+    width: 46, height: 46, borderRadius: 13,
+    borderWidth: 1.5, borderColor: '#e2e8f0',
     backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center',
   },
 });
